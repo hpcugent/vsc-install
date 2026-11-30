@@ -1617,6 +1617,8 @@ class vsc_setup:
                 "pycodestyle < 2.10",
                 "requirementslib < 2.3.1",  # newer pulls in pydantic which doesn't do setup.py
                 "requirements_detector < 1.3",  # newer pulls in astroid > 3
+                "plette <= 2.1.0",
+                "lazy-object-proxy <= 1.12.0",  # higher requires python 3.7
             ])
 
         new_target["tests_require"] = tests_requires
