@@ -532,3 +532,17 @@ commands_pre =
     pip install 'setuptools<42.0'
     python -m easy_install -U vsc-install
 ```
+
+Code coverage report
+--------------------
+
+For `uv` based repositories, a `coverage report` stage can be added to the `Jenkinsfile`. It combines
+`.coverage.regular`, generates `coverage.xml` and records the coverage in Jenkins.
+In `tox.ini`, `pytest` is then run with `--cov=src` and `COVERAGE_FILE=.coverage.regular`, so the repository's
+`pyproject.toml` must have `pytest-cov` in its `dev` dependency group:
+
+```ini
+[vsc-ci]
+uv_based=1
+code_coverage=1
+```
