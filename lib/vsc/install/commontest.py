@@ -57,7 +57,7 @@ from vsc.install.ci import (
     parse_vsc_ci_cfg,
     ENABLE_GITHUB_ACTIONS,
 )
-from vsc.install.headers import check_header
+from vsc.install.headers import check_header_problems
 from vsc.install.shared_setup import vsc_setup
 from vsc.install.testing import TestCase
 
@@ -335,9 +335,10 @@ class CommonTest(TestCase):
 
             if self.CHECK_HEADER:
                 for fun in self.setup.files_in_packages()["packages"][pkg]:
+                    problems = check_header_problems(os.path.join(self.setup.REPO_BASE_DIR, fun), script=False)
                     self.assertFalse(
-                        check_header(os.path.join(self.setup.REPO_BASE_DIR, fun), script=False, write=False),
-                        msg=f"check_header of {fun}",
+                        problems,
+                        msg=f"check_header of {fun}: " + "; ".join(problems),
                     )
 
     def test_import_modules(self):
@@ -354,9 +355,10 @@ class CommonTest(TestCase):
             self._import(os.path.basename(scr)[: -len(".py")])
 
             if self.CHECK_HEADER:
+                problems = check_header_problems(os.path.join(self.setup.REPO_BASE_DIR, scr), script=True)
                 self.assertFalse(
-                    check_header(os.path.join(self.setup.REPO_BASE_DIR, scr), script=True, write=False),
-                    msg=f"check_header of {scr}",
+                    problems,
+                    msg=f"check_header of {scr}: " + "; ".join(problems),
                 )
 
     def test_prospector(self):

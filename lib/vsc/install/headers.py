@@ -177,23 +177,32 @@ def _write(filename, content):
     Path(filename).write_text(content, encoding="utf8")
 
 
-def check_header(filename, script=False, write=False):
+def _shebang_problem(found, expected):
+    """Describe a shebang that is not the expected one"""
+    if found is None:
+        return f"no shebang, should be '{expected}'"
+    return f"shebang is '{found}', should be '{expected}'"
+
+
+def _check_header(filename, script=False):
     """
-    Given filename, extract the header, verify it
+    Verify the header of filename, and collect what is wrong with it.
 
-    if script: treat first line as shebang
-    if write: adapt file to new header
+    This is the implementation behind check_header and check_header_problems.
 
-    If the header contains line '### External compatible license',
-    one assumes the license is correct and should not be controlled by check_header
-
-    Return if header is different from expected or not
+    Return tuple:
+        changed: True if the header is different from what it should be
+        problems: list of strings, one per problem found (empty if all is well)
+        new_header: the header the file should have (None if it was not checked)
+        header_end_pos: position in the file where the header ends
+            (None if the header was not checked)
     """
 
     header, orig_shebang = get_header(filename, script=script)
     header_end_pos = len(header)
 
     changed = False
+    problems = []
 
     shebang = None
     if script:
@@ -210,6 +219,7 @@ def check_header(filename, script=False, write=False):
                     shebang,
                     SHEBANG_ENV_PYTHON,
                 )
+                problems.append(_shebang_problem(shebang, SHEBANG_ENV_PYTHON))
                 shebang = SHEBANG_ENV_PYTHON
 
         elif file_ext in [".sh", ""]:
@@ -217,6 +227,7 @@ def check_header(filename, script=False, write=False):
                 log.info(
                     "Wrong shebang for shell script %s: found '%s', should be '%s'", filename, shebang, SHEBANG_BIN_BASH
                 )
+                problems.append(_shebang_problem(shebang, SHEBANG_BIN_BASH))
                 shebang = SHEBANG_BIN_BASH
 
         else:
@@ -234,12 +245,13 @@ def check_header(filename, script=False, write=False):
 
         if "python" in shebang and shebang != SHEBANG_ENV_PYTHON:
             log.info("python in shebang, forcing env python (header modified)")
+            problems.append(_shebang_problem(shebang, SHEBANG_ENV_PYTHON))
             changed = True
             shebang = SHEBANG_ENV_PYTHON
 
     if re.search(r"^### External compatible license\s*$", header, re.M):
         log.info("Header is an external compatible license. Leaving the header as-is.")
-        return changed
+        return changed, problems, None, None
 
     # genheader
     # version is irrelevant
@@ -280,15 +292,65 @@ def check_header(filename, script=False, write=False):
 
     if orig_header != new_header:
         log.info("Diff orig_header vs new_header for %s\n", filename + "".join(nicediff(orig_header, new_header)))
-        changed = True
 
-    if write and changed:
+    # the header itself; the shebang is checked (and reported) above
+    if header != gen_header:
+        changed = True
+        diff = "".join(nicediff(header, gen_header))
+        problems.append(f"header is not the header it should be:\n{diff}")
+
+    return changed, problems, new_header, header_end_pos
+
+
+def check_header(filename, script=False, write=False):
+    """
+    Given filename, extract the header, verify it
+
+    if script: treat first line as shebang
+    if write: adapt file to new header
+
+    If the header contains line '### External compatible license',
+    one assumes the license is correct and should not be controlled by check_header
+
+    Return if header is different from expected or not
+
+    What exactly is wrong with the header is reported (and logged as an error);
+    the same information is returned by check_header_problems (#78)
+    """
+
+    changed, problems, new_header, header_end_pos = _check_header(filename, script=script)
+
+    # new_header is None if the header was not checked (an external compatible license);
+    # such a header is left as-is, so there is nothing to write
+    if write and changed and new_header is not None:
         log.info("write enabled and different header. Going to modify file %s", filename)
         wholetext = Path(filename).read_text(encoding="utf8")
         _write(filename, new_header + wholetext[header_end_pos:])
 
+    for problem in problems:
+        log.error("Problem with header of %s: %s", filename, problem)
+
     # return different or not
     return changed
+
+
+def check_header_problems(filename, script=False):
+    """
+    Given filename, extract the header, verify it, and return what is wrong with it
+
+    if script: treat first line as shebang
+
+    Return a list of problems, one per problem found (empty if the header is fine).
+    Each problem is a human-readable string: the shebang that is wrong, or the
+    difference between the header and the header it should be.
+
+    This checks the same as check_header, but the problems are returned instead of
+    only being logged, so a caller (or a test) can tell what exactly is wrong (#78)
+    """
+
+    _, problems, _, _ = _check_header(filename, script=script)
+
+    return problems
 
 
 # mapping of the github organization to the details

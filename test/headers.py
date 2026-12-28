@@ -31,7 +31,7 @@ from pathlib import Path
 
 import vsc.install.headers
 import vsc.install.shared_setup
-from vsc.install.headers import get_header, gen_license_header, begin_end_from_header, check_header
+from vsc.install.headers import get_header, gen_license_header, begin_end_from_header, check_header, check_header_problems
 from vsc.install.shared_setup import KNOWN_LICENSES, log, vsc_setup
 
 from vsc.install.testing import TestCase
@@ -207,3 +207,83 @@ class TestHeaders(TestCase):
                          msg='number of mocked writes/compares as expected')
         for ext in not_changed:
             self.assertFalse(ext in compares, msg=f'not changed {ext} not compared')
+
+    def test_check_header_problems(self):
+        """Test check_header_problems method
+        It must tell what exactly is wrong with a header (#78)
+        """
+
+        THIS_YEAR = 2345
+
+        def this_year():
+            return THIS_YEAR
+
+        vsc.install.headers._this_year = this_year
+
+        # fake this repo as lgpv2+
+        def lgpl():
+            log.info('mocked get_license returns LGPLv2+')
+            return 'LGPLv2+', ''
+        vsc.install.shared_setup.get_license = lgpl
+
+        def problems(name, script=False):
+            filename = os.path.join(self.setup.REPO_TEST_DIR, 'headers', name)
+            return check_header_problems(filename, script=script)
+
+        # a header that is as it should be has no problems
+        # (script: as the file is used, see test_check_header above)
+        fixed = {
+            't1.fixed': False,
+            't2.fixed': True,
+            't3.fixed': True,
+            't4-external.fixed': False,
+            't5.fixed': True,
+            't6.fixed': True,
+            't7.fixed': True,
+            't8.fixed.py': True,
+        }
+
+        for name, script in fixed.items():
+            self.assertEqual(problems(name, script=script), [], msg=f'no problems with the header of {name}')
+
+        # the shebang of a python script is reported (#78)
+        found = problems('t7.check', script=True)
+        self.assertEqual(len(found), 1, msg=f'one problem with t7.check: {found}')
+        self.assertIn("shebang is '#!/some/python'", found[0], msg=f'problem names the shebang found: {found[0]}')
+        self.assertIn("should be '#!/usr/bin/env python'", found[0],
+                      msg=f'problem names the shebang expected: {found[0]}')
+
+        # a script without a shebang is reported
+        found = problems('t8.check.py', script=True)
+        self.assertEqual(len(found), 1, msg=f'one problem with t8.check.py: {found}')
+        self.assertIn('no shebang', found[0], msg=f'problem names the missing shebang: {found[0]}')
+        self.assertIn("should be '#!/usr/bin/env python'", found[0],
+                      msg=f'problem names the shebang expected: {found[0]}')
+
+        # a header that is not the header it should be is reported, with the difference
+        found = problems('t1.check')
+        self.assertEqual(len(found), 1, msg=f'one problem with t1.check: {found}')
+        self.assertIn('header is not the header it should be', found[0],
+                      msg=f'problem names the wrong header: {found[0]}')
+        self.assertIn('#wrong header', found[0], msg=f'problem shows the difference: {found[0]}')
+
+        # an external compatible license is not controlled by check_header: the shebang is
+        # reported, but the header is left as-is
+        external = os.path.join(self.tmpdir, 'external.py')
+        with open(external, 'w', encoding='utf8') as fh:
+            fh.write('#!/usr/bin/python\n### External compatible license\n# something\n"""\nDocstring\n"""\n')
+
+        found = check_header_problems(external, script=True)
+        self.assertEqual(len(found), 1, msg=f'one problem with the external license script: {found}')
+        self.assertIn("shebang is '#!/usr/bin/python'", found[0],
+                      msg=f'problem names the shebang found: {found[0]}')
+
+        # an external compatible license is not written
+        written = []
+
+        def mock_write(filename, content):
+            written.append(filename)
+
+        vsc.install.headers._write = mock_write
+        check_header(external, script=True, write=True)
+        self.assertEqual(written, [], msg='external compatible license header is not written')
